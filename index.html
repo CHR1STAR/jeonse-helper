@@ -64,8 +64,9 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue)}
 .account-controls{display:flex;align-items:center;gap:10px}
 .account-form{margin-top:16px}
 .account-form label+label{margin-top:8px}
-.account-password-note{margin:10px 0 0;font-size:.89rem}
-.sign-in,.sign-in input,.sign-in .choices button{text-align:center}
+.account-switch{display:block;margin:8px auto 0}
+#account-button{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sign-in,.sign-in input{text-align:center}
 .sign-in .row{justify-content:center}
 .sign-in input::placeholder{color:#64748b;opacity:1}
 .sign-in input:focus::placeholder{color:transparent}
@@ -73,11 +74,11 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue)}
 .account-message{margin:12px 0;padding:12px 14px;border-radius:10px;background:#fdf2f3;color:var(--error);border:1px solid #f4cfd3;overflow-wrap:anywhere}
 .or-divider{display:flex;align-items:center;gap:12px;margin:18px 0;color:var(--muted);font-size:14px}
 .or-divider::before,.or-divider::after{content:'';flex:1;height:1px;background:var(--border)}
-#guest-dialog,#contract-dialog,#reload-dialog{width:min(calc(100% - 32px),400px);max-width:none;padding:24px;border:1px solid var(--border);border-radius:18px;background:var(--paper);color:var(--ink)}
-#guest-dialog::backdrop,#contract-dialog::backdrop,#reload-dialog::backdrop{background:#14244366}
-#contract-dialog[open],#guest-dialog[open],#reload-dialog[open]{animation:arrive 180ms ease-out}
-#guest-dialog .guest-actions,#contract-dialog .contract-actions,#reload-dialog .guest-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
-#contract-dialog .contract-actions button,#guest-dialog .guest-actions button,#reload-dialog .guest-actions button{min-height:48px}
+#guest-dialog,#contract-dialog,#reload-dialog,#sign-out-dialog{width:min(calc(100% - 32px),400px);max-width:none;padding:24px;border:1px solid var(--border);border-radius:18px;background:var(--paper);color:var(--ink)}
+#guest-dialog::backdrop,#contract-dialog::backdrop,#reload-dialog::backdrop,#sign-out-dialog::backdrop{background:#14244366}
+#contract-dialog[open],#guest-dialog[open],#reload-dialog[open],#sign-out-dialog[open]{animation:arrive 180ms ease-out}
+.guest-actions,#contract-dialog .contract-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
+.guest-actions button,#contract-dialog .contract-actions button{min-height:48px}
 .previous-step{margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
 .task-done{position:relative;animation:task-fade 450ms 200ms ease both}
 .task-done::after{content:'🎉';position:absolute;inset:0;display:grid;place-items:center;font-size:32px;pointer-events:none;animation:task-burst 600ms ease-out both}
@@ -103,7 +104,6 @@ input[aria-invalid=true]{border-color:var(--error)}
 .choices button:not(.primary){background:var(--surface);border-color:transparent}
 .choices button:not(.primary):hover{background:#ebeff6}
 .choices button:active{transform:scale(.985)}
-.sign-in .choices button{justify-content:center}
 .visit{max-width:560px}
 .visit .context,.compare .context{display:block;margin-top:8px;color:var(--muted)}
 .visit h1{margin-top:6px}
@@ -166,11 +166,9 @@ body:has(.sign-in)>header{width:100%}
 main:has(.sign-in){width:100%;flex:1;display:grid;align-content:center;padding-block:12px 24px}
 main:has(.sign-in)>footer:has(.status:empty){display:none}
 .wizard.sign-in{width:100%;margin:0 auto}
-.sign-in-gap{height:clamp(0px,calc((100svh - 560px) / 4),32px)}
 @media(max-height:620px){
-  .sign-in .choices{margin-block:12px 8px}
   .sign-in .account-form{margin-top:8px}
-  .sign-in hr{margin-block:12px}
+  .sign-in .or-divider{margin-block:10px}
 }
 .wizard h1{margin:10px 0 8px;letter-spacing:-.035em}
 .wizard-icon{font-size:30px;line-height:1;display:block;margin:18px 0 10px}
@@ -231,7 +229,10 @@ const syncStatus = document.getElementById('sync-status');
 // 공개 설정만 입력합니다. OAuth 비밀 키와 DB 비밀번호는 Supabase 대시보드에 둡니다.
 const cloudConfig = {url:'https://mxukstndvgwdzyuoaphh.supabase.co',publishableKey:'sb_publishable_keX60B0nVskJrqRhdMCe3g_DbM70_dK',kakaoMapKey:''};
 let authClient=null, accountUser=null, accountLoading=false, accountBusy=false, accountReady=false;
-let accountError='', accountEmail='', accountNotice='', cloudVersion=null, pendingCloud=null, syncing=false, syncProblem='', accountEpoch=0;
+let signingUp=false, accountId='', signupName='';
+let accountError='', accountNotice='', cloudVersion=null, pendingCloud=null, syncing=false, syncProblem='', accountEpoch=0;
+const usernamePattern=/^[a-z0-9_]{3,24}$/i;
+const usernameDomain='accounts.jeonse-helper.invalid';
 const cloudConfigured=/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cloudConfig.url)&&cloudConfig.publishableKey.startsWith('sb_publishable_');
 let toastTimer;
 function showToast(message) {
@@ -303,7 +304,8 @@ function save() {
 }
 function updateAccountControls() {
   accountButton.hidden=!accountUser||screen==='account';
-  accountButton.textContent=accountUser?'내 계정':'로그인';
+  const displayName=accountDisplayName();
+  accountButton.textContent=displayName?displayName+'님':'내 계정';
   syncStatus.textContent=accountLoading?'로그인 확인 중':syncProblem?'동기화 확인 필요':syncing?'저장 중':accountReady?'계정에 저장됨':'';
 }
 async function syncCloud() {
@@ -346,6 +348,8 @@ async function syncCloud() {
 async function loadCloud(user) {
   const epoch=++accountEpoch;
   accountUser=user;
+  signingUp=false;
+  signupName='';
   accountNotice='';
   accountReady=false;
   accountLoading=!!user;
@@ -933,22 +937,26 @@ function renderCelebration(item) {
 function canSetAccountPassword() {
   return Boolean(accountUser?.email && accountUser.identities?.some(identity => identity.provider === 'google'));
 }
+function accountDisplayName() {
+  const name=accountUser?.user_metadata?.full_name||accountUser?.user_metadata?.name;
+  return typeof name==='string'?name.trim().slice(0,40):'';
+}
 function renderAccount() {
   const available=!!authClient;
   return `<section class="wizard panel${accountUser?'':' sign-in'}">
     ${accountReturn&&(!accountUser||accountReady)?`<div style="text-align:left;margin-bottom:8px"><button type="button" class="quiet" data-action="account-back">← 돌아가기</button></div>`:''}
-    ${title(accountUser?'내 계정':'어떻게 로그인할까요?')}
+    ${title(accountUser?'내 계정':signingUp?'회원가입':'로그인')}
     ${accountError?`<p class="account-message" role="alert">${esc(accountError)}</p>`:''}
     ${accountNotice?`<p class="account-message" role="status">${esc(accountNotice)}</p>`:''}
-    ${accountUser?`<div class="subpanel"><p style="margin:0 0 4px"><strong>${esc(accountUser.email||'로그인한 계정')}</strong></p>
+    ${accountUser?`<div class="subpanel"><p style="margin:0 0 4px"><strong>${esc(accountDisplayName()||accountUser.email||'로그인한 계정')}</strong></p>
       ${accountReady?'<p class="muted" style="margin:0">같은 계정으로 다른 기기에서도 기록을 이어서 볼 수 있어요.</p>':
         action('기록 다시 불러오기','cloud-reload',true)}</div>
       ${canSetAccountPassword()?`<details class="section-card">
         <summary>이메일 로그인용 비밀번호 설정</summary>
-        <p class="muted">비밀번호를 설정하면 이 계정의 이메일로도 로그인할 수 있어요. 12자 이상으로 정해 주세요.</p>
+        <p class="muted">비밀번호를 설정하면 이 계정의 이메일로도 로그인할 수 있어요. 8자 이상으로 정해 주세요.</p>
         <form class="account-form" data-form="set-account-password">
-          ${field('새 비밀번호','newPassword','','password','required minlength="12" maxlength="72" autocomplete="new-password"')}
-          ${field('새 비밀번호 확인','confirmPassword','','password','required minlength="12" maxlength="72" autocomplete="new-password"')}
+          ${field('새 비밀번호','newPassword','','password','required minlength="8" maxlength="72" autocomplete="new-password"')}
+          ${field('새 비밀번호 확인','confirmPassword','','password','required minlength="8" maxlength="72" autocomplete="new-password"')}
           <button class="primary" type="submit" ${accountBusy?'disabled':''}>비밀번호 저장</button>
         </form>
       </details>`:''}
@@ -958,26 +966,25 @@ function renderAccount() {
         <p>${syncProblem==='conflict'?'다른 기기의 새 기록을 확인했어요. 이 기기의 변경 사항이 서버 기록을 덮어쓰지 않도록 저장을 멈췄어요.':'연결을 확인하고 다시 저장해 주세요.'}</p>
         <div class="row" style="margin-top:10px">${syncProblem==='network'?action('다시 저장','cloud-retry',true):''}
         ${action('서버 기록 불러오기','cloud-reload')}</div></div>`:''}
-      <div class="row" style="margin-top:16px">${accountReady?action('집 구하기 이어가기','welcome',true):''}${action('로그아웃','sign-out')}</div>
+      <div class="row" style="margin-top:16px">${accountReady?action('집 구하기 이어가기','welcome',true):''}${action('로그아웃하기','sign-out-dialog')}</div>
+      <dialog id="sign-out-dialog" aria-labelledby="sign-out-title"><h2 id="sign-out-title">정말 로그아웃하시겠어요?</h2><div class="guest-actions">${action('로그아웃','sign-out',true)}${action('취소','sign-out-cancel')}</div></dialog>
       <dialog id="reload-dialog" aria-labelledby="reload-title"><h2 id="reload-title">서버 기록을 불러올까요?</h2><p class="muted">이 기기에서 아직 저장되지 않은 변경 사항을 버리고 서버 기록을 불러와요.</p><div class="guest-actions">${action('불러오기','reload-confirm',true)}${action('취소','reload-cancel')}</div></dialog>`:
-    `<p class="muted">로그인하면 휴대폰과 PC에서 같은 기록을 볼 수 있어요.</p>
-      ${!available?'<div class="sign-in-gap" aria-hidden="true"></div>':''}
-      <div class="choices">
-        <button type="button" data-action="social-login" ${!available||accountBusy?'disabled':''}>Google로 계속하기</button>
-      </div>
-      <form class="account-form" data-form="email-password">
-        <label><input type="email" name="email" value="${esc(accountEmail)}" aria-label="이메일" placeholder="이메일을 입력하세요." required maxlength="254" autocomplete="username"></label>
-        <label><input type="password" name="password" aria-label="비밀번호" placeholder="비밀번호를 입력하세요." required autocomplete="current-password"></label>
-        <button class="primary" type="submit" ${!available||accountBusy?'disabled':''}>이메일로 로그인</button>
+    `${signingUp?'':'<p class="muted">로그인하면 휴대폰과 PC에서 같은 기록을 볼 수 있어요.</p>'}
+      <form class="account-form" data-form="${signingUp?'signup':'login'}">
+        ${signingUp?`<label><input name="displayName" value="${esc(signupName)}" aria-label="이름" placeholder="이름을 입력하세요." required maxlength="40" autocomplete="name" enterkeyhint="next"></label>`:''}
+        <label><input name="username" value="${esc(accountId)}" aria-label="아이디" placeholder="${signingUp?'아이디 (영문·숫자·밑줄 3~24자)':'아이디를 입력하세요.'}" ${signingUp?'pattern="[a-zA-Z0-9_]{3,24}" maxlength="24"':'maxlength="254"'} required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label><input type="password" name="password" aria-label="비밀번호" placeholder="${signingUp?'비밀번호 (8자 이상)':'비밀번호를 입력하세요.'}" required ${signingUp?'minlength="8" maxlength="72" autocomplete="new-password"':'autocomplete="current-password"'} enterkeyhint="go"></label>
+        <button class="primary" type="submit" ${!available||accountBusy?'disabled':''}>${signingUp?'가입하기':'로그인'}</button>
       </form>
-      <p class="muted account-password-note">처음이라면 Google로 시작하고, 내 계정에서 비밀번호를 설정할 수 있어요.</p>
+      ${signingUp?'':`
+      ${action('회원가입','open-signup',false,'','quiet account-switch')}
       <div class="or-divider">또는</div>
       ${action('비회원으로 계속하기','guest-dialog',false,'','quiet')}
       <dialog id="guest-dialog" aria-labelledby="guest-title">
         <h2 id="guest-title">비회원으로 계속할까요?</h2>
         <p class="muted">진행 기록이 이 디바이스에 저장됩니다.</p>
         <div class="guest-actions">${action('확인','guest-confirm',true)}${action('취소','guest-cancel')}</div>
-      </dialog>
+      </dialog>`}
     `}
   </section>`;
 }
@@ -995,18 +1002,43 @@ async function runAccountAction(work) {
     if(screen==='account')render();
   }
 }
-function signInWithEmail(email,password) {
-  accountEmail=email;
+function signInWithId(username,password) {
+  accountId=username;
   return runAccountAction(async ()=>{
+    const email=usernamePattern.test(username)?username.toLowerCase()+'@'+usernameDomain:username;
     const {error}=await authClient.auth.signInWithPassword({email,password});
-    if(error)throw Error('이메일과 비밀번호를 확인해 주세요. 비밀번호를 설정한 적이 없다면 Google로 로그인해 주세요.');
+    if(error)throw Error('아이디와 비밀번호를 확인해 주세요.');
+  });
+}
+function signUpWithId(username,password,name) {
+  accountId=username;
+  signupName=name;
+  return runAccountAction(async ()=>{
+    if(!name)throw Error('이름을 입력해 주세요.');
+    if(!usernamePattern.test(username))throw Error('아이디는 영문, 숫자, 밑줄로 3~24자 입력해 주세요.');
+    if(password.length<8)throw Error('비밀번호를 8자 이상으로 설정해 주세요.');
+    if(new TextEncoder().encode(password).length>72)throw Error('조금 더 짧은 비밀번호로 다시 입력해 주세요.');
+    const response=await fetch(cloudConfig.url+'/functions/v1/jeonse-signup',{
+      method:'POST',headers:{'Content-Type':'application/json',apikey:cloudConfig.publishableKey},
+      body:JSON.stringify({username,password,name}),signal:AbortSignal.timeout(12000),
+    }).catch(()=>null);
+    if(response?.status===409)throw Error('이미 사용 중인 아이디예요.');
+    if(response?.status===422)throw Error('다른 비밀번호로 다시 시도해 주세요.');
+    if(response?.status===429)throw Error('가입 시도가 많아요. 잠시 뒤 다시 시도해 주세요.');
+    if(!response?.ok)throw Error('가입을 완료하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+    const email=username.toLowerCase()+'@'+usernameDomain;
+    const {error}=await authClient.auth.signInWithPassword({email,password});
+    if(error){
+      signingUp=false;
+      accountNotice='가입했어요. 방금 만든 아이디와 비밀번호로 로그인해 주세요.';
+    }
   });
 }
 function saveAccountPassword(password,confirmation) {
   if(!canSetAccountPassword())return;
   return runAccountAction(async ()=>{
     if(password!==confirmation)throw Error('새 비밀번호와 비밀번호 확인을 같게 입력해 주세요.');
-    if(password.length<12)throw Error('비밀번호를 12자 이상으로 설정해 주세요.');
+    if(password.length<8)throw Error('비밀번호를 8자 이상으로 설정해 주세요.');
     if(new TextEncoder().encode(password).length>72)throw Error('조금 더 짧은 비밀번호로 다시 입력해 주세요.');
     const {error}=await authClient.auth.updateUser({password});
     if(error)throw Error('비밀번호를 저장하지 못했어요. Google로 다시 로그인한 뒤, 이전과 다른 비밀번호로 시도해 주세요.');
@@ -1146,12 +1178,27 @@ function render() {
 }
 document.querySelector('header').addEventListener('click',event=>{
   const btn=event.target.closest('[data-action="home-brand"]');
-  if(btn&&screen!=='account'&&!accountLoading)go('welcome');
+  if(!btn||accountLoading)return;
+  if(signingUp&&!accountBusy)leaveSignup();
+  else if(screen!=='account')go('welcome');
 });
 accountButton.addEventListener('click',()=>{
   if(accountLoading||screen==='account')return;
   accountReturn={screen,id:active};
   go('account');
+});
+function leaveSignup() {
+  accountId=app.querySelector('input[name="username"]').value.trim();
+  signingUp=false;
+  signupName='';
+  accountError='';
+  go('account');
+}
+app.addEventListener('keydown',event=>{
+  if(!signingUp||accountBusy||event.isComposing||event.defaultPrevented||event.key!=='Backspace')return;
+  if(event.target.closest('input')?.value)return;
+  event.preventDefault();
+  leaveSignup();
 });
 app.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');
@@ -1189,12 +1236,15 @@ app.addEventListener('click',event=>{
       accountError='';
       go('welcome');break;
     case 'import-guest': importGuestSearch();break;
-    case 'social-login':
-      void runAccountAction(async ()=>{
-        const redirectTo=location.origin+location.pathname;
-        const {error}=await authClient.auth.signInWithOAuth({provider:'google',options:{redirectTo}});
-        if(error)throw Error('로그인 페이지를 열지 못했어요. 연결 설정을 확인해 주세요.');
-      });break;
+    case 'open-signup':
+      if(accountBusy)break;
+      accountId=app.querySelector('input[name="username"]').value.trim();
+      if(!usernamePattern.test(accountId))accountId='';
+      signingUp=true;
+      accountError='';
+      accountNotice='';
+      go('account');
+      break;
     case 'cloud-retry': syncProblem='';void syncCloud();render();break;
     case 'cloud-reload':
       if(!accountUser||syncing)break;
@@ -1202,7 +1252,10 @@ app.addEventListener('click',event=>{
       void loadCloud(accountUser);break;
     case 'reload-cancel': app.querySelector('#reload-dialog')?.close();break;
     case 'reload-confirm': app.querySelector('#reload-dialog')?.close();void loadCloud(accountUser);break;
+    case 'sign-out-dialog': app.querySelector('#sign-out-dialog')?.showModal();break;
+    case 'sign-out-cancel': app.querySelector('#sign-out-dialog')?.close();break;
     case 'sign-out':
+      app.querySelector('#sign-out-dialog')?.close();
       if(pendingCloud||syncing){
         accountError='저장 중인 변경 사항이 있어요. 저장 결과를 먼저 확인해 주세요.';
         render();break;
@@ -1210,7 +1263,7 @@ app.addEventListener('click',event=>{
       void runAccountAction(async ()=>{
         const {error}=await authClient.auth.signOut({scope:'local'});
         if(error)throw Error('로그아웃하지 못했어요. 다시 시도해 주세요.');
-        accountEmail='';
+        accountId='';
         if(accountUser)await loadCloud(null);
       });break;
     case 'welcome': case 'list': go(command); break;
@@ -1401,7 +1454,8 @@ app.addEventListener('submit',event=>{
   switch(form.dataset.form) {
     case 'registry-scan': void scanRegistry(form,values);return;
     case 'listing-photo': void saveListingPhoto(item,form,values.photo);return;
-    case 'email-password': void signInWithEmail(values.email.trim(),values.password);return;
+    case 'login': void signInWithId(values.username.trim(),values.password);return;
+    case 'signup': void signUpWithId(values.username.trim(),values.password,values.displayName.trim());return;
     case 'set-account-password': void saveAccountPassword(values.newPassword,values.confirmPassword);return;
     case 'registration-value':
       if(!values.value.trim())return;
