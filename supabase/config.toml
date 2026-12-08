@@ -1,0 +1,2 @@
+[functions.jeonse-signup]
+verify_jwt = false
