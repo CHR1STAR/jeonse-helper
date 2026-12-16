@@ -67,6 +67,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--blue)}
 .account-switch{display:block;margin:8px auto 0}
 #account-button{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sign-in,.sign-in input{text-align:center}
+.sign-in h1:focus-visible{outline:2px solid transparent;text-decoration:underline;text-decoration-color:var(--focus);text-underline-offset:7px;text-decoration-thickness:2px}
 .sign-in .row{justify-content:center}
 .sign-in input::placeholder{color:#64748b;opacity:1}
 .sign-in input:focus::placeholder{color:transparent}
@@ -438,8 +439,13 @@ function action(text, name, primary=false, id='', extraClass='') {
   return `<button type="button" ${cls?`class="${cls}"`:''} data-action="${name}" data-id="${esc(id)}">${text}</button>`;
 }
 function title(text) {return `<h1 tabindex="-1">${esc(text)}</h1>`;}
-function field(label,name,value,type='text',extra='') {
-  return `<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`;
+function field(label,name,value,type='text',extra='',errorKey='') {
+  const info=errorKey?`aria-describedby="${errorKey}-error" data-check="${errorKey}"`:'';
+  const hint=errorKey?`<span id="${errorKey}-error" class="field-error" aria-live="polite" hidden></span>`:'';
+  return `<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" ${extra} ${info}>${hint}</label>`;
+}
+function requiredText(label,name,value,extra,key) {
+  return field(label,name,value,'text',`required pattern=".*\\S.*" ${extra}`,key);
 }
 function amountField(label,name,value,required=false) {
   const errorId='amount-'+name+'-error';
@@ -449,8 +455,24 @@ function amountField(label,name,value,required=false) {
 function select(label,name,value,options) {
   return `<label>${label}<select name="${name}">${options.map(o=>`<option value="${esc(o)}"${o===value?' selected':''}>${esc(o||'미확인')}</option>`).join('')}</select></label>`;
 }
+const followUpTasks=[
+  [['report','해당되는 임대차 신고를 확인했어요'],['fixed','확정일자 부여 여부를 확인했어요']],
+  [['recheck','잔금 전 권리관계를 다시 확인했어요'],['keys','열쇠를 받고 집 상태를 기록했어요']],
+  [['moveReport','전입신고 결과를 확인했어요'],['condition','입주 후 하자를 기록했어요'],['guarantee','해당되는 보증 절차를 확인했어요']]
+];
+function followUpStep(item) {
+  const pending=followUpTasks.map(tasks=>tasks.some(([key])=>!item.done[key]));
+  if(pending[item.step-3])return item.step;
+  const first=pending.indexOf(true);
+  return first<0?null:first+3;
+}
 function renderResume(item) {
-  if(item.signed)return `<div class="resume">${action(esc(item.name)+' 계약 후 할 일 보기','guide',false,item.id)}</div>`;
+  if(item.signed){
+    const step=followUpStep(item);
+    return `<div class="resume">${step===null?`<strong>${esc(item.name)} · 점검 완료</strong>`:
+      action(esc(item.name)+' 계약 후 할 일 보기','resume-post',false,item.id)+
+      `<p class="muted"><small>이어서 할 일 · ${stageNames[step]}</small></p>`}</div>`;
+  }
   let question='전세인가요, 월세인가요?';
   if(item.step>=2)question=labels[item.step];
   else if(item.kind){
@@ -498,7 +520,7 @@ function renderList() {
     ${state.items.length?`
       <div class="listing-grid" aria-label="후보 매물">${state.items.map(renderListingCard).join('')}</div>`:
       '<p class="compare-empty">등록한 매물이 없어요. 관심 있는 집을 찾으면 첫 매물을 등록해 보세요.</p>'}
-    ${!deleteMode&&chosen&&!chosen.signed?renderResume(chosen):''}
+    ${!deleteMode&&chosen?renderResume(chosen):''}
     ${state.items.length?`<div class="listing-delete">${deleteMode?`
       <small data-delete-count aria-live="polite">선택한 매물 ${deleteSelection.size}개</small>
       <button type="button" class="quiet" data-action="cancel-delete">취소</button>
@@ -550,7 +572,7 @@ async function saveListingPhoto(item,form,file) {
 function locationControls(item,wizard=false) {
   if(!cloudConfig.kakaoMapKey||location.protocol==='file:'){
     return `<form data-form="save-manual-address">
-      ${field('매물 주소','address',item.address,'text','required maxlength="160" placeholder="예: 서울 마포구 성산동 123-4"')}
+      ${requiredText('매물 주소','address',item.address,'maxlength="160" placeholder="예: 서울 마포구 성산동 123-4"','address')}
       <button class="primary">${wizard?'다음':'주소 저장'}</button>
     </form>`;
   }
@@ -620,7 +642,7 @@ function renderRegistration() {
       <p class="field-error" data-registration-photo-error role="alert"></p>`:
     step==='review'?`<dl>${summaries.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${action('후보 매물 등록하기','registration-finish',true)}`:
     `<form data-form="registration-value">${step==='name'
-      ?field('매물 이름','value',registration.name,'text','required maxlength="60" placeholder="예: 햇빛 잘 드는 원룸"')
+      ?requiredText('매물 이름','value',registration.name,'maxlength="60" placeholder="예: 햇빛 잘 드는 원룸"','name')
       :amountField((step==='deposit'?'보증금':'월세')+' (만 원)','value',registration[step],true)}
       <button class="primary">다음</button></form>`;
   return `<section class="wizard panel">
@@ -774,7 +796,7 @@ function renderDetail(item) {
   </div>
   <div class="section-card">
     <details><summary>매물 정보 수정하기</summary><form data-form="property"><div class="fields">
-      ${field('매물 이름','name',item.name,'text','required maxlength="60"')}
+      ${requiredText('매물 이름','name',item.name,'maxlength="60"','name')}
       ${field('별명 (선택)','nickname',item.nickname,'text','maxlength="40" placeholder="예: 햇빛 잘 드는 집"')}
       ${select('계약 유형','kind',item.kind,['','전세','월세'])}
       ${amountField('보증금 (만 원)','deposit',item.deposit)}
@@ -892,13 +914,10 @@ function renderGuide(item) {
   const step=item.step;
   if(step<=1)return renderPreparation(item);
   const prompts=questions(item);
-  const tasks=[
-    null,null,
-    [['match','최종 조건이 합의한 내용과 같아요',''],...(prompts.length||item.reply?[['repair','합의한 수리 내용이 계약서에 적혀 있는지 확인했어요','']]:[])],
-    [['report','해당되는 임대차 신고를 확인했어요',''],['fixed','확정일자 부여 여부를 확인했어요','']],
-    [['recheck','잔금 전 권리관계를 다시 확인했어요',''],['keys','열쇠를 받고 집 상태를 기록했어요','']],
-    [['moveReport','전입신고 결과를 확인했어요',''],['condition','입주 후 하자를 기록했어요',''],['guarantee','해당되는 보증 절차를 확인했어요','']]
-  ][step];
+  const tasks=step===2?[
+    ['match','최종 조건이 합의한 내용과 같아요'],
+    ...(prompts.length||item.reply?[['repair','합의한 수리 내용이 계약서에 적혀 있는지 확인했어요']]:[])
+  ]:followUpTasks[step-3];
   const pips=stageNames.map((_,idx)=>`<span class="stage-pip ${idx<step?'done':idx===step?'current':''}"></span>`).join('');
   return `<div class="panel guide">
   <div class="row between">
@@ -914,7 +933,7 @@ function renderGuide(item) {
   ${field('실제 계약일','signed',item.signed||item.date,'date','required')}
   ${amountField('최종 보증금 (만 원)','finalDeposit',item.finalDeposit||item.deposit,true)}
   ${item.kind==='월세'?amountField('최종 월세 (만 원)','finalRent',item.finalRent||item.rent,true)+field('월세 납부일 (매월)','payday',item.payday,'number','min="1" max="31" required'):''}
-  ${field('잔금일','balance',item.balance,'date')}
+  ${field('잔금일','balance',item.balance,'date','','balance')}
   </div><button class="primary" style="width:100%;min-height:52px">계약서를 작성했어요</button></form>`:''}
   ${step>=4&&item.signed?`<p class="muted">계약일 ${esc(item.signed)} · 잔금일 ${esc(item.balance||'미입력')}</p>`:''}
   ${step===4?`<div class="subpanel"><form data-form="move">${field('실제 입주일','move',item.move,'date')}<button>입주일 저장</button></form></div>`:''}
@@ -1328,6 +1347,12 @@ app.addEventListener('click',event=>{
     case 'guide-kind':
       item.kind=id;
       save();go('guide',item.id);break;
+    case 'resume-post': {
+      const selected=state.items.find(p=>p.id===id);
+      if(!selected?.signed)break;
+      selected.step=followUpStep(selected)??5;
+      state.last=id;save();go('guide',id);break;
+    }
     case 'detail': case 'guide': state.last=id;save();go(command,id);break;
     case 'choose': app.querySelector('#contract-dialog').showModal();break;
     case 'cancel-contract': app.querySelector('#contract-dialog').close();break;
@@ -1367,21 +1392,36 @@ app.addEventListener('input',event=>{
   const input=event.target;
   if(screen==='registration'&&input.form?.dataset.form==='registration-value')registration[registrationStep]=input.value;
   if(input.dataset.amountError&&input.hasAttribute('aria-invalid'))showAmountError(input);
+  if(input.dataset.check&&input.type==='text'&&input.hasAttribute('aria-invalid')&&input.validity.valid)showFieldError(input,'');
+  if(input.form?.dataset.form==='signed'&&['signed','balance'].includes(input.name)){
+    const {balance,signed}=input.form.elements;
+    if(balance.hasAttribute('aria-invalid')&&(!balance.value||balance.value>=signed.value))showFieldError(balance,'');
+  }
 });
+function showFieldError(input,message) {
+  const error=document.getElementById(input.getAttribute('aria-describedby'));
+  error.hidden=!message;
+  error.textContent=message;
+  if(message)input.setAttribute('aria-invalid','true');
+  else input.removeAttribute('aria-invalid');
+}
 function showAmountError(input) {
   const validity=input.validity;
   const message=validity.rangeUnderflow?'0 이상 입력해 주세요.':
     validity.badInput?'숫자로 입력해 주세요.':
     validity.valueMissing?'금액을 입력해 주세요.':
     validity.stepMismatch?'소수 둘째 자리까지 입력해 주세요.':'';
-  const error=document.getElementById(input.dataset.amountError);
-  error.hidden=!message;
-  error.textContent=message;
-  if(message)input.setAttribute('aria-invalid','true');
-  else input.removeAttribute('aria-invalid');
+  showFieldError(input,message);
 }
 app.addEventListener('invalid',event=>{
   const input=event.target;
+  if(input.dataset.check==='name'||input.dataset.check==='address'){
+    event.preventDefault();
+    const label=input.dataset.check==='name'?'매물 이름을':'매물 주소를';
+    showFieldError(input,(input.value?'공백만 입력할 수 없어요. ':'')+label+' 입력해 주세요.');
+    if(input.form.querySelector(':invalid')===input)input.focus();
+    return;
+  }
   if(!input.dataset.amountError)return;
   event.preventDefault();
   showAmountError(input);
@@ -1488,6 +1528,12 @@ app.addEventListener('submit',event=>{
       save();go('detail',item.id);
       app.querySelector('[role=status]').textContent=saveError?'저장할 수 없어요.':'이 매물의 기록을 저장했어요.';return;
     case 'signed': {
+      if(values.balance&&values.balance<values.signed){
+        const balance=form.elements.balance;
+        showFieldError(balance,'잔금일이 계약일보다 빨라요. 계약일과 같거나 이후인 날짜로 수정해 주세요.');
+        balance.focus();
+        return;
+      }
       const firstSigning=!item.signed;
       Object.assign(item,values);
       item.step=3;
